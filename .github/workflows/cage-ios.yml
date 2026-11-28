@@ -43,8 +43,8 @@ jobs:
           bundle_id="$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")"
           test "$bundle_id" = "io.github.lee-xeo.claude-cage.mobile"
           test -f "$app/mobile-ui/mobile.html"
-          xcrun lipo -verify_arch arm64 "$app/$executable"
-          xcrun vtool -show-build "$app/$executable" | awk '$1 == "platform" && $2 == "IOS" { ios = 1 } END { exit !ios }'
+          xcrun lipo "$app/$executable" -verify_arch arm64
+          xcrun vtool -show-build "$app/$executable" | tee /dev/stderr | awk '$1 == "platform" && $2 == "IOS" { ios = 1 } END { exit !ios }'
           test ! -e "$app/embedded.mobileprovision"
           mkdir -p "$RUNNER_TEMP/package/Payload" dist
           ditto "$app" "$RUNNER_TEMP/package/Payload/CageMobile.app"
