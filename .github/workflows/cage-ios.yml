@@ -1,0 +1,60 @@
+name: Build Cage for iPhone
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/cage-ios.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  iphone:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Check out Cage v0.2.1
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          repository: Lee-xeo/Claude-Cage
+          ref: c4256877419867e71880f3e4d2516f888dee4001
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: mobile/bindings/go.mod
+          cache: false
+      - name: Build the official unsigned device target
+        run: |
+          test "$(cat VERSION)" = "0.2.1"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          npm ci --prefix ui
+          bash mobile/build.sh ios
+      - name: Verify and package the arm64 iPhone build
+        run: |
+          set -euo pipefail
+          app="mobile/.build/ios/products/Debug-iphoneos/CageMobile.app"
+          executable="$(plutil -extract CFBundleExecutable raw -o - "$app/Info.plist")"
+          bundle_id="$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")"
+          test "$bundle_id" = "io.github.lee-xeo.claude-cage.mobile"
+          test -f "$app/mobile-ui/mobile.html"
+          xcrun lipo -verify_arch arm64 "$app/$executable"
+          xcrun vtool -show-build "$app/$executable" | awk '$1 == "platform" && $2 == "IOS" { ios = 1 } END { exit !ios }'
+          test ! -e "$app/embedded.mobileprovision"
+          mkdir -p "$RUNNER_TEMP/package/Payload" dist
+          ditto "$app" "$RUNNER_TEMP/package/Payload/CageMobile.app"
+          name="Cage-0.2.1-ios-arm64-unsigned.ipa"
+          ditto -c -k --norsrc --keepParent "$RUNNER_TEMP/package/Payload" "dist/$name"
+          unzip -tq "dist/$name"
+          (cd dist && shasum -a 256 "$name" > "$name.sha256")
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Cage-0.2.1-ios-arm64
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
